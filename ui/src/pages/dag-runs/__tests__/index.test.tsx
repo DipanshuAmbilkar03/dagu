@@ -1161,4 +1161,17 @@ describe('DAGRuns page service DAGs', () => {
 
     expect(screen.queryByRole('region', { name: 'Service DAGs' })).toBeNull();
   });
+
+  // The list leaves out the runs of service DAGs: a failed read of their
+  // rows must not look like a list without a service DAG.
+  it('says when the service DAGs cannot be read', () => {
+    useServiceDAGsMock.mockReturnValue({
+      serviceDAGs: [],
+      error: new Error('boom'),
+    });
+
+    renderPage();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('boom');
+  });
 });

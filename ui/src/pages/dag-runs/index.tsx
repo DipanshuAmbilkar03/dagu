@@ -66,6 +66,7 @@ import Title from '@/components/ui/title';
 import { I18nText } from '@/i18n/I18nText';
 import { useI18n } from '@/i18n/I18nProvider';
 import { LoadErrorState } from '@/components/PageStates';
+import { getQueryErrorMessage } from '@/lib/queryErrors';
 import { BackfillRunsScope } from '@/features/backfills/components/BackfillRunsScope';
 import { I18nProps } from '@/i18n/I18nProps';
 import { statusLabelText } from '@/lib/status-utils';
@@ -923,7 +924,7 @@ function DAGRuns() {
   );
   // Without a filter, the list shows one row for each service DAG.
   const showServiceRows = !filtered && viewMode === 'list';
-  const { serviceDAGs: serviceDags } = useServiceDAGs({
+  const { serviceDAGs: serviceDags, error: serviceDagsError } = useServiceDAGs({
     enabled: showServiceRows,
   });
   // One read gives the strips of all the service rows, as in the Workflows
@@ -1725,6 +1726,16 @@ function DAGRuns() {
         {!filtered && viewMode !== 'list' && (
           <ServiceDAGStrip expandable className="px-0 pb-4" />
         )}
+        {/* The list leaves out the runs of service DAGs, so a failed read of
+            their rows says so rather than look like no service DAG. */}
+        {showServiceRows && serviceDagsError ? (
+          <p role="alert" className="pb-2 text-xs text-destructive">
+            {getQueryErrorMessage(
+              serviceDagsError,
+              ts('Failed to load service DAGs')
+            )}
+          </p>
+        ) : null}
         {dagRunsError && dagRuns.length === 0 && !isInitialLoading ? (
           <LoadErrorState
             title={ts("Couldn't load runs")}
