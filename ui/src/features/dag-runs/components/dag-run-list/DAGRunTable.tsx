@@ -257,16 +257,19 @@ function DAGRunTable({
     </div>
   );
 
-  // If there are no DAG runs, show empty state (unless the first page is still loading)
+  // Without runs: the loading text while the first page loads, else the
+  // empty state. Service rows, when present, stay above it.
+  const NoRuns = () =>
+    isLoading ? (
+      <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+        <I18nText text={'Loading runs...'} />
+      </div>
+    ) : (
+      <EmptyState />
+    );
+
   if (dagRuns.length === 0 && serviceDags.length === 0) {
-    if (isLoading) {
-      return (
-        <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          <I18nText text={'Loading runs...'} />
-        </div>
-      );
-    }
-    return <EmptyState />;
+    return <NoRuns />;
   }
 
   // Card view for small screens - Direct navigation without modal
@@ -280,6 +283,7 @@ function DAGRunTable({
             activity={serviceActivity}
           />
         ))}
+        {dagRuns.length === 0 && <NoRuns />}
         {dagRuns.map((dagRun, index) => (
           <div
             key={dagRun.dagRunId}
@@ -514,6 +518,14 @@ function DAGRunTable({
               }
             />
           ))}
+          {dagRuns.length === 0 && (
+            <TableRow className="hover:bg-card">
+              {/* Without runs, the optional columns are hidden. */}
+              <TableCell colSpan={8 + Number(Boolean(onToggleBulkSelect))}>
+                <NoRuns />
+              </TableCell>
+            </TableRow>
+          )}
           {dagRuns.map((dagRun, index) => (
             <TableRow
               key={dagRun.dagRunId}

@@ -423,11 +423,18 @@ describe('the row of a service DAG in the list of runs', () => {
     ).toBeNull();
   });
 
-  it('keeps the list when only service DAGs remain', () => {
+  it('keeps the service rows above the empty state', () => {
     renderTable({ dagRuns: [] });
-    expect(screen.queryByText('No runs found')).toBeNull();
+    expect(screen.getByText('No runs found')).toBeInTheDocument();
     expect(screen.getByTestId('service-dag')).toBeInTheDocument();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('says that the runs load below the service rows', () => {
+    renderTable({ dagRuns: [], isLoading: true });
+    expect(screen.getByText('Loading runs...')).toBeInTheDocument();
+    expect(screen.queryByText('No runs found')).toBeNull();
+    expect(screen.getByTestId('service-dag')).toBeInTheDocument();
   });
 
   it('shows a card on a narrow screen', () => {
