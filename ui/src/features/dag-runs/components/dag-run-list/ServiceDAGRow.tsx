@@ -12,6 +12,7 @@ import { usePeekOrOpen } from '@/features/peek/usePeekOrOpen';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
   SERVICE_STATE_CHIP,
+  ServiceDAGStatusText,
   type ServiceDAG,
 } from '@/features/service-dags/components/ServiceDAGState';
 
@@ -64,9 +65,11 @@ function Title({ dag }: Pick<Props, 'dag'>) {
   );
 }
 
-/** The state of the DAG, with the wait before a restart. */
+/**
+ * The state of the DAG, and what it does now: when it restarts, or why it
+ * does not, such as restarts on hold.
+ */
 function State({ dag }: Pick<Props, 'dag'>) {
-  const { ts } = useI18n();
   const [status, label] = SERVICE_STATE_CHIP[dag.state];
   return (
     <span
@@ -77,11 +80,10 @@ function State({ dag }: Pick<Props, 'dag'>) {
       <StatusChip status={status} size="xs">
         {label}
       </StatusChip>
-      {dag.restartWaitSec > 0 && (
-        <span className="whitespace-nowrap text-muted-foreground">
-          {ts('Wait {seconds} s', { seconds: dag.restartWaitSec })}
-        </span>
-      )}
+      <ServiceDAGStatusText
+        dag={dag}
+        className="whitespace-nowrap text-muted-foreground"
+      />
     </span>
   );
 }
@@ -118,7 +120,7 @@ function Failure({ dag }: Pick<Props, 'dag'>) {
 
 /**
  * The row of the table for one service DAG: the name with its marker, the
- * strip of its run history, its state with the wait before a restart, and,
+ * strip of its run history, its state and what it does now, and,
  * while it fails, the failures in a row and the error. The detail of the
  * strip gives the time of the last failure. A click opens the page of the
  * DAG. `bulk` tells whether the table has the select column, and

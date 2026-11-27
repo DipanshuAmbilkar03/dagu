@@ -6,6 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   RestartPolicy,
+  ServiceDAGRestartHold,
   ServiceDAGState,
   Status,
   StatusLabel,
@@ -231,15 +232,15 @@ describe('the row of a service DAG in the list of runs', () => {
     expect(strip).toHaveAttribute('data-runs', '22000');
   });
 
-  // The chip and the wait tell what the DAG does now.
+  // The chip and the text tell what the DAG does now.
   it.each([
-    [ServiceDAGState.pending, 'Pending'],
-    [ServiceDAGState.running, 'Healthy'],
-    [ServiceDAGState.restarting, 'Healthy'],
-    [ServiceDAGState.failing, 'Failing'],
-    [ServiceDAGState.suspended, 'Suspended'],
-    [ServiceDAGState.stopped, 'Stopped'],
-  ])('shows the state %s and the restart wait', (state, label) => {
+    [ServiceDAGState.pending, 'Pending', 'Waiting for a run'],
+    [ServiceDAGState.running, 'Healthy', 'Running'],
+    [ServiceDAGState.restarting, 'Healthy', 'Next restart unknown'],
+    [ServiceDAGState.failing, 'Failing', 'Next restart unknown'],
+    [ServiceDAGState.suspended, 'Suspended', 'No new run'],
+    [ServiceDAGState.stopped, 'Stopped', 'Stopped by an operator'],
+  ])('shows the state %s and what it does', (state, label, text) => {
     renderTable({ serviceDags: [{ ...svc, state }] });
     const shown = within(screen.getByTestId('service-dag-state'));
     expect(screen.getByTestId('service-dag-state')).toHaveAttribute(
@@ -247,7 +248,26 @@ describe('the row of a service DAG in the list of runs', () => {
       state
     );
     expect(shown.getByText(label)).toBeInTheDocument();
-    expect(shown.getByText('Wait 5 s')).toBeInTheDocument();
+    expect(shown.getByText(text)).toBeInTheDocument();
+  });
+
+  // No run starts while the restarts are on hold: the row says so, and
+  // gives no wait before a restart.
+  it('says that the restarts are on hold', () => {
+    renderTable({
+      serviceDags: [
+        {
+          ...svc,
+          state: ServiceDAGState.restarting,
+          restartHold: ServiceDAGRestartHold.paused,
+        },
+      ],
+    });
+    const shown = within(screen.getByTestId('service-dag-state'));
+    expect(
+      shown.getByText('Restart on hold: the scheduler is paused')
+    ).toBeInTheDocument();
+    expect(shown.queryByText(/Wait/)).toBeNull();
   });
 
   it('shows no failure for a DAG that does not fail', () => {
