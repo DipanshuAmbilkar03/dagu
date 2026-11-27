@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import dayjs from 'dayjs';
 import userEvent from '@testing-library/user-event';
@@ -24,7 +24,7 @@ import {
 import type { View } from '@/hooks/useViews';
 import { AppBarContext } from '@/contexts/AppBarContext';
 import { ConfigContext, type Config } from '@/contexts/ConfigContext';
-import { WorkspaceKind } from '@/lib/workspace';
+import { WorkspaceKind, type WorkspaceSelection } from '@/lib/workspace';
 import DAGRuns from '..';
 
 const {
@@ -33,7 +33,6 @@ const {
   deleteRunViewMock,
   readSearchStateMock,
   searchStateMock,
-  serviceDAGsState,
   sharedRunViewState,
   runViewMode,
   updateRunViewMock,
@@ -51,7 +50,6 @@ const {
     updateRunViewMock: vi.fn(),
     readSearchStateMock: readState,
     searchStateMock: { readState, writeState },
-    serviceDAGsState: { count: 0 },
     sharedRunViewState: { views: [] as View[] },
     runViewMode: { current: 'list' },
     viewsLoadingState: { current: false },
@@ -101,26 +99,16 @@ vi.mock('@/hooks/api', () => ({
   }),
 }));
 
-vi.mock('@/features/service-dags/hooks/useServiceDAGs', () => ({
-  useServiceDAGs: () => ({
-    serviceDAGs: Array.from({ length: serviceDAGsState.count }, (_, index) => ({
-      fileName: `dag-${index}`,
-      name: `dag-${index}`,
-      restartPolicy: 'always',
-      restartWaitSec: 5,
-      queue: `dag-${index}`,
-      state: 'running',
-      suspended: false,
-      consecutiveFailures: 0,
-    })),
-    error: null,
-  }),
-}));
-
 const usePaginatedDAGRunsMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/dag-runs/hooks/dagRunPagination', () => ({
   usePaginatedDAGRuns: usePaginatedDAGRunsMock,
+}));
+
+const useServiceDAGsMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/features/service-dags/hooks/useServiceDAGs', () => ({
+  useServiceDAGs: useServiceDAGsMock,
 }));
 
 vi.mock('@/features/dag-runs/hooks/useBulkDAGRunSelection', () => ({
@@ -146,13 +134,17 @@ vi.mock(
 );
 
 const dagRunTableProps = vi.hoisted(() => ({
-  current: {} as { isLoading?: boolean },
+  current: {} as {
+    isLoading?: boolean;
+    serviceDags?: { name: string; fileName: string }[];
+    serviceWindow?: { from: number; to?: number };
+  },
 }));
 
 vi.mock('@/features/dag-runs/components/dag-run-list/DAGRunTable', async () => {
   const { usePeekOrOpen } = await import('@/features/peek/usePeekOrOpen');
   return {
-    default: function RunTable(props: { isLoading?: boolean }) {
+    default: function RunTable(props: typeof dagRunTableProps.current) {
       dagRunTableProps.current = props;
       const peekOrOpen = usePeekOrOpen();
       return (
@@ -185,7 +177,8 @@ beforeEach(() => {
   deleteRunViewMock.mockReset();
   sharedRunViewState.views = [];
   dagsListState.dags = [];
-  serviceDAGsState.count = 0;
+  useServiceDAGsMock.mockReset();
+  useServiceDAGsMock.mockReturnValue({ serviceDAGs: [], error: null });
   usePaginatedDAGRunsMock.mockReset();
   usePaginatedDAGRunsMock.mockReturnValue({
     dagRuns: [],
@@ -255,7 +248,8 @@ function locationSearchParams(): URLSearchParams {
 function renderPage(
   setTitle = vi.fn(),
   initialEntry = '/dag-runs',
-  configOverrides: Partial<Config> = {}
+  configOverrides: Partial<Config> = {},
+  workspaceSelection: WorkspaceSelection = { kind: WorkspaceKind.all }
 ): void {
   render(
     <MemoryRouter initialEntries={[initialEntry]}>
@@ -273,7 +267,7 @@ function renderPage(
             {
               setTitle,
               selectedRemoteNode: 'local',
-              workspaceSelection: { kind: WorkspaceKind.all },
+              workspaceSelection,
             } as never
           }
         >
@@ -285,19 +279,6 @@ function renderPage(
 }
 
 describe('DAGRuns page', () => {
-  // A service DAG restarts without end; its runs would fill the unfiltered list.
-  // A card for each service DAG stands in for them.
-  it('leaves the runs of service DAGs out of the unfiltered list', () => {
-    serviceDAGsState.count = 2;
-
-    renderPage();
-
-    expect(lastRunQuery()['excludeServiceDAGRuns']).toBe(true);
-    const serviceDAGs = screen.getByRole('region', { name: 'Service DAGs' });
-    expect(within(serviceDAGs).getByText('dag-0')).toBeInTheDocument();
-    expect(within(serviceDAGs).getByText('dag-1')).toBeInTheDocument();
-  });
-
   // A backfill links to its runs: the list asks for them from the backfill's
   // start on, without the page's filters and views, until the scope is
   // cleared.
@@ -335,25 +316,6 @@ describe('DAGRuns page', () => {
       backfillId: 'bf123456',
     });
   });
-
-  it('shows no service DAG section when no DAG is one', () => {
-    renderPage();
-
-    expect(lastRunQuery()['excludeServiceDAGRuns']).toBe(true);
-    expect(screen.queryByRole('region', { name: 'Service DAGs' })).toBeNull();
-  });
-
-  it.each(['name=worker', 'dagRunId=run-1', 'status=2', 'labels=team%3Ddata'])(
-    'shows the runs of service DAGs when the list is filtered by %s',
-    (filter) => {
-      serviceDAGsState.count = 2;
-
-      renderPage(vi.fn(), `/dag-runs?${filter}`);
-
-      expect(lastRunQuery()['excludeServiceDAGRuns']).toBeUndefined();
-      expect(screen.queryByRole('region', { name: 'Service DAGs' })).toBeNull();
-    }
-  );
 
   it('uses the Executions page title', () => {
     const setTitle = vi.fn();
@@ -1072,6 +1034,79 @@ describe('DAGRuns page', () => {
     });
     await waitFor(() => {
       expect(locationSearchParams().get('view')).toBe('all');
+    });
+  });
+});
+
+// The runs of a service DAG leave the list: one row for each service DAG
+// takes their place (spec 100), over the window of the filters. A filter on
+// the name, the run ID, the status or the labels shows the runs as they are.
+describe('DAGRuns page service DAGs', () => {
+  const svc = { name: 'svc', fileName: 'svc.yaml' };
+  const lastServiceRead = () => {
+    const calls = useServiceDAGsMock.mock.calls;
+    return calls[calls.length - 1] as [{ enabled: boolean }];
+  };
+
+  beforeEach(() => {
+    useServiceDAGsMock.mockReturnValue({ serviceDAGs: [svc], error: null });
+  });
+
+  it('leaves out the runs of service DAGs and shows their rows', async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(dagRunTableProps.current.serviceDags).toEqual([svc]);
+    });
+    expect(lastRunQuery()['excludeServiceDAGRuns']).toBe(true);
+    expect(lastServiceRead()).toEqual([{ enabled: true }]);
+    // The window is the date filter: the start of today until now.
+    expect(dagRunTableProps.current.serviceWindow).toEqual({
+      from: dayjs().startOf('day').unix() * 1000,
+      to: undefined,
+    });
+  });
+
+  it('leaves out the runs of service DAGs in a workspace', async () => {
+    renderPage(
+      vi.fn(),
+      '/dag-runs',
+      {},
+      { kind: WorkspaceKind.workspace, workspace: 'ops' }
+    );
+    await waitFor(() => {
+      expect(lastRunQuery()['workspace']).toBe('ops');
+    });
+    expect(lastRunQuery()['excludeServiceDAGRuns']).toBe(true);
+    expect(lastServiceRead()).toEqual([{ enabled: true }]);
+  });
+
+  it.each([
+    ['name', '/dag-runs?name=svc'],
+    ['run ID', '/dag-runs?dagRunId=svc-3'],
+    ['status', '/dag-runs?status=1'],
+    ['labels', '/dag-runs?labels=prod'],
+  ])('shows the runs as they are with a %s filter', async (_, url) => {
+    renderPage(vi.fn(), url);
+    await waitFor(() => {
+      expect(lastServiceRead()[0].enabled).toBe(false);
+    });
+    await act(async () => {});
+    const query = lastRunQuery();
+    expect(query).not.toHaveProperty('excludeServiceDAGRuns', true);
+    expect(JSON.stringify(query)).not.toContain('excludeServiceDAGRuns');
+  });
+
+  it('gives the end date of the filters to the rows', async () => {
+    renderPage(
+      vi.fn(),
+      '/dag-runs?dateMode=custom&fromDate=2026-11-01T00:00&toDate=2026-11-02T00:00'
+    );
+    await waitFor(() => {
+      expect(dagRunTableProps.current.serviceDags).toEqual([svc]);
+    });
+    expect(dagRunTableProps.current.serviceWindow).toEqual({
+      from: Number(lastRunQuery()['fromDate']) * 1000,
+      to: Number(lastRunQuery()['toDate']) * 1000,
     });
   });
 });

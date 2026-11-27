@@ -32,7 +32,6 @@ import { useUserPreferences } from '../../contexts/UserPreference';
 import DAGRunBatchActions from '../../features/dag-runs/components/common/DAGRunBatchActions';
 import DAGRunGroupedView from '../../features/dag-runs/components/dag-run-list/DAGRunGroupedView';
 import DAGRunTable from '../../features/dag-runs/components/dag-run-list/DAGRunTable';
-import { ServiceDAGStrip } from '../../features/service-dags/components/ServiceDAGStrip';
 import { usePaginatedDAGRuns } from '../../features/dag-runs/hooks/dagRunPagination';
 import {
   asBackfillFilter,
@@ -52,6 +51,7 @@ import { useQuery } from '../../hooks/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { legacyRunPageRedirectURL } from '../../features/dag-runs/lib/dagRunUrls';
 import { useBulkDAGRunSelection } from '../../features/dag-runs/hooks/useBulkDAGRunSelection';
+import { useServiceDAGs } from '../../features/service-dags/hooks/useServiceDAGs';
 import { PeekHost } from '../../features/peek/PeekHost';
 import { withoutPeek } from '../../features/peek/peekParams';
 import {
@@ -188,6 +188,9 @@ function supportsIntersectionObserver(): boolean {
 
 const NAME_SUGGESTION_DEBOUNCE_MS = 300;
 const NAME_SUGGESTION_LIMIT = 50;
+// A filter with no start date asks the run history of a service DAG for this
+// long: the history keeps three years.
+const SERVICE_WINDOW_SECONDS = 3 * 365 * 86_400;
 
 function DAGRuns() {
   const { ts } = useI18n();
@@ -813,14 +816,14 @@ function DAGRuns() {
     );
   }, [location.pathname, location.search, navigate]);
 
-  // A service DAG restarts without end, so its runs would fill an unfiltered
-  // list. A search by name, run ID, status or labels shows them.
-  const hideServiceDAGRuns =
-    !apiSearchText &&
-    !apiDagRunId &&
-    apiStatus === 'all' &&
-    apiLabels.length === 0 &&
-    !backfillId;
+  // The runs of a service DAG restart without end: the list leaves them out
+  // and shows one row for each service DAG instead. A filter on the name, the
+  // run ID, the status, the labels or backfill runs picks runs, so it shows
+  // them as they are. So does the list of one backfill.
+  const filtered =
+    Boolean(apiSearchText || apiDagRunId || apiLabels.length || backfillId) ||
+    apiStatus !== 'all' ||
+    apiBackfill === RunBackfillFilter.only;
   const dagRunQuery = React.useMemo(
     () =>
       // A backfill's runs are a list of their own: the filters and views of
@@ -843,14 +846,14 @@ function DAGRuns() {
             labels: apiLabels.length > 0 ? apiLabels.join(',') : undefined,
             fromDate: formatDateForApi(apiFromDate),
             toDate: formatDateForApi(apiToDate),
+            excludeServiceDAGRuns: filtered ? undefined : true,
             limit: 100,
-            excludeServiceDAGRuns: hideServiceDAGRuns ? true : undefined,
             ...workspaceQuery,
           },
     [
       backfillId,
       backfillNode,
-      hideServiceDAGRuns,
+      filtered,
       apiDagRunId,
       apiFromDate,
       apiSearchText,
@@ -918,6 +921,21 @@ function DAGRuns() {
       autoLoadPendingRef.current = true;
       void handleLoadMore();
     }
+  );
+  // Without a filter, the list shows one row for each service DAG.
+  const { serviceDAGs: serviceDags } = useServiceDAGs({ enabled: !filtered });
+  // The window of the filters: the dates of the query, else the last 3 years.
+  // The list of a backfill has no dates and shows no service DAG.
+  const queryFromDate =
+    'fromDate' in dagRunQuery ? dagRunQuery.fromDate : undefined;
+  const queryToDate = 'toDate' in dagRunQuery ? dagRunQuery.toDate : undefined;
+  const serviceWindow = React.useMemo(
+    () => ({
+      from:
+        (queryFromDate ?? Date.now() / 1000 - SERVICE_WINDOW_SECONDS) * 1000,
+      to: queryToDate === undefined ? undefined : queryToDate * 1000,
+    }),
+    [queryFromDate, queryToDate]
   );
   const {
     clearSelection,
@@ -1702,11 +1720,6 @@ function DAGRuns() {
           onReplaceSelection={replaceSelection}
           onActionComplete={refreshDagRuns}
         />
-        {/* A service DAG restarts without end, so its runs are not in this list.
-            Each dag has a card that opens its latest runs instead. */}
-        {hideServiceDAGRuns && (
-          <ServiceDAGStrip expandable className="px-0 pb-4" />
-        )}
         {dagRunsError && dagRuns.length === 0 && !isInitialLoading ? (
           <LoadErrorState
             title={ts("Couldn't load runs")}
@@ -1716,6 +1729,8 @@ function DAGRuns() {
         ) : viewMode === 'list' ? (
           <DAGRunTable
             dagRuns={dagRuns}
+            serviceDags={serviceDags}
+            serviceWindow={serviceWindow}
             isLoading={isInitialLoading}
             selectedRunKeys={selectedKeys}
             onToggleBulkSelect={toggleSelection}

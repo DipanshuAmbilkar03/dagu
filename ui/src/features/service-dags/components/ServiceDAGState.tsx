@@ -15,7 +15,7 @@ import dayjs from '@/lib/dayjs';
 import { formatDurationMs } from '@/lib/formatDuration';
 import { useI18n } from '@/i18n/I18nProvider';
 
-type ServiceDAG = components['schemas']['ServiceDAG'];
+export type ServiceDAG = components['schemas']['ServiceDAG'];
 type BadgeVariant = React.ComponentProps<typeof Badge>['variant'];
 
 const STATE_LABEL: Record<ServiceDAGState, string> = {

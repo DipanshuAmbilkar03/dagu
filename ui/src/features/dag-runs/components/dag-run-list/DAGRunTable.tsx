@@ -36,6 +36,12 @@ import { StepDetailsTooltip } from './StepDetailsTooltip';
 import { DAGRunArtifactsButton } from './DAGRunArtifactsButton';
 import { I18nText } from '@/i18n/I18nText';
 import { RunListDuration } from './RunListDuration';
+import type { ServiceDAG } from '@/features/service-dags/components/ServiceDAGState';
+import {
+  ServiceDAGCard,
+  ServiceDAGRow,
+  type ServiceRunWindow,
+} from './ServiceDAGRow';
 
 interface DAGRunTableProps {
   dagRuns: components['schemas']['DAGRunSummary'][];
@@ -43,7 +49,16 @@ interface DAGRunTableProps {
   isLoading?: boolean;
   selectedRunKeys?: Set<string>;
   onToggleBulkSelect?: (dagRun: DAGRunSelectionItem) => void;
+  /**
+   * The service DAGs: one row each, before the runs. The runs of these DAGs
+   * are not in `dagRuns`.
+   */
+  serviceDags?: readonly ServiceDAG[];
+  /** The window of the rows of the service DAGs. */
+  serviceWindow?: ServiceRunWindow;
 }
+
+const NO_SERVICE_DAGS: readonly ServiceDAG[] = [];
 
 function isInteractiveEventTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -66,6 +81,8 @@ function DAGRunTable({
   isLoading = false,
   selectedRunKeys,
   onToggleBulkSelect,
+  serviceDags = NO_SERVICE_DAGS,
+  serviceWindow,
 }: DAGRunTableProps) {
   const config = useConfig();
   const peekOrOpen = usePeekOrOpen();
@@ -121,7 +138,7 @@ function DAGRunTable({
   // Helper function to scroll to the selected row
   const scrollToSelectedRow = (index: number) => {
     if (index >= 0 && tableRef.current) {
-      const rows = tableRef.current.querySelectorAll('tbody tr');
+      const rows = tableRef.current.querySelectorAll('tbody tr[data-run-row]');
       if (rows[index]) {
         rows[index].scrollIntoView({
           behavior: 'smooth',
@@ -239,7 +256,7 @@ function DAGRunTable({
   );
 
   // If there are no DAG runs, show empty state (unless the first page is still loading)
-  if (dagRuns.length === 0) {
+  if (dagRuns.length === 0 && serviceDags.length === 0) {
     if (isLoading) {
       return (
         <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
@@ -250,13 +267,23 @@ function DAGRunTable({
     return <EmptyState />;
   }
 
+  const shownServiceDags = serviceWindow === undefined ? [] : serviceDags;
+
   // Card view for small screens - Direct navigation without modal
   if (isSmallScreen) {
     return (
       <div className="space-y-2">
+        {shownServiceDags.map((dag) => (
+          <ServiceDAGCard
+            key={`service:${dag.fileName}`}
+            dag={dag}
+            window={serviceWindow!}
+          />
+        ))}
         {dagRuns.map((dagRun, index) => (
           <div
             key={dagRun.dagRunId}
+            data-run-row=""
             data-peek-shown={index === shownIndex || undefined}
             className={`p-3 rounded-lg border border-l-4 min-h-[80px] flex flex-col bg-card border-border ${rowMark(index)} ${isBulkSelected(dagRun) ? 'bg-muted/30' : ''} ${dagRun.status === Status.Running ? 'animate-running-row' : ''} cursor-pointer`}
             onClick={(e) => openRun(dagRun, e)}
@@ -476,9 +503,21 @@ function DAGRunTable({
           </TableRow>
         </TableHeader>
         <TableBody>
+          {shownServiceDags.map((dag) => (
+            <ServiceDAGRow
+              key={`service:${dag.fileName}`}
+              dag={dag}
+              window={serviceWindow!}
+              bulk={Boolean(onToggleBulkSelect)}
+              optionalColumns={
+                Number(showProfileColumn) + Number(showScheduleColumn)
+              }
+            />
+          ))}
           {dagRuns.map((dagRun, index) => (
             <TableRow
               key={dagRun.dagRunId}
+              data-run-row=""
               data-peek-shown={index === shownIndex || undefined}
               className={`cursor-pointer hover:bg-muted/50 border-l-4 ${rowMark(
                 index
