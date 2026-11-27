@@ -3,15 +3,14 @@
 
 import type { components } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
-import StatusChip from '@/components/ui/status-chip';
 import { TableCell, TableRow } from '@/components/ui/table';
 import ActivityBars from '@/features/dags/components/dag-list/ActivityBars';
+import { ServiceStateChip } from '@/features/dags/components/dag-list/LastRunCell';
 import ServiceActivityStrip from '@/features/dags/components/dag-list/ServiceActivityStrip';
 import { PeekLink } from '@/features/peek/PeekLink';
 import { usePeekOrOpen } from '@/features/peek/usePeekOrOpen';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
-  SERVICE_STATE_CHIP,
   ServiceDAGFailure,
   ServiceDAGStatusText,
   type ServiceDAG,
@@ -68,16 +67,13 @@ function Title({ dag }: Pick<Props, 'dag'>) {
  * does not, such as restarts on hold.
  */
 function State({ dag }: Pick<Props, 'dag'>) {
-  const [status, label] = SERVICE_STATE_CHIP[dag.state];
   return (
     <span
       data-testid="service-dag-state"
       data-state={dag.state}
       className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
     >
-      <StatusChip status={status} size="xs">
-        {label}
-      </StatusChip>
+      <ServiceStateChip state={dag.state} />
       <ServiceDAGStatusText
         dag={dag}
         className="whitespace-nowrap text-muted-foreground"
