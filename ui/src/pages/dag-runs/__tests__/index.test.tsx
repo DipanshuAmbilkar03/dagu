@@ -1130,6 +1130,7 @@ describe('DAGRuns page service DAGs', () => {
     ['run ID', '/dag-runs?dagRunId=svc-3'],
     ['status', '/dag-runs?status=1'],
     ['labels', '/dag-runs?labels=prod'],
+    ['backfill', '/dag-runs?backfill=only'],
   ])('shows the runs as they are with a %s filter', async (_, url) => {
     renderPage(vi.fn(), url);
     await waitFor(() => {
