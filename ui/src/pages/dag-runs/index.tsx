@@ -846,8 +846,8 @@ function DAGRuns() {
             labels: apiLabels.length > 0 ? apiLabels.join(',') : undefined,
             fromDate: formatDateForApi(apiFromDate),
             toDate: formatDateForApi(apiToDate),
-            excludeServiceDAGRuns: filtered ? undefined : true,
             limit: 100,
+            excludeServiceDAGRuns: filtered ? undefined : true,
             ...workspaceQuery,
           },
     [
