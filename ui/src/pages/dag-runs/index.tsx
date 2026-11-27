@@ -1421,6 +1421,15 @@ function DAGRuns() {
     areFiltersEqual(resolveRunViewFilters(view.filters), currentFilters)
   );
 
+  const runsLoadError =
+    dagRunsError && dagRuns.length === 0 && !isInitialLoading ? (
+      <LoadErrorState
+        title={ts("Couldn't load runs")}
+        error={dagRunsError}
+        onRetry={() => void refreshDagRuns()}
+      />
+    ) : null;
+
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1736,28 +1745,25 @@ function DAGRuns() {
             )}
           </p>
         ) : null}
-        {dagRunsError && dagRuns.length === 0 && !isInitialLoading ? (
-          <LoadErrorState
-            title={ts("Couldn't load runs")}
-            error={dagRunsError}
-            onRetry={() => void refreshDagRuns()}
-          />
-        ) : viewMode === 'list' ? (
+        {viewMode === 'list' ? (
           <DAGRunTable
             dagRuns={dagRuns}
             serviceDags={serviceDags}
             serviceActivity={serviceActivity}
             isLoading={isInitialLoading}
+            loadError={runsLoadError}
             selectedRunKeys={selectedKeys}
             onToggleBulkSelect={toggleSelection}
           />
         ) : (
-          <DAGRunGroupedView
-            dagRuns={dagRuns}
-            isLoading={isInitialLoading}
-            selectedRunKeys={selectedKeys}
-            onToggleBulkSelect={toggleSelection}
-          />
+          (runsLoadError ?? (
+            <DAGRunGroupedView
+              dagRuns={dagRuns}
+              isLoading={isInitialLoading}
+              selectedRunKeys={selectedKeys}
+              onToggleBulkSelect={toggleSelection}
+            />
+          ))
         )}
         <div className="mt-3 flex flex-col items-center gap-2">
           {loadMoreError && (

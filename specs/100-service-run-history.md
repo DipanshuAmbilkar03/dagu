@@ -533,6 +533,8 @@ Rules:
 
 - The rows stand before the runs. A DAG that fails or waits for a person goes first. The other DAGs
   keep the order of the server.
+- The rows stay while the runs load, when no run matches and when the runs cannot be read. The
+  loading text, the empty state or the load error then stands below them.
 - A click on the row opens the page of the DAG, as a click on a row of the Workflows list does.
   The name is a link to that page.
 - Once the latest run has ended, the failure of the row opens that run.

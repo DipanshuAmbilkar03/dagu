@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Yota Hamada
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { PeekLink } from '@/features/peek/PeekLink';
 import { SlidersHorizontal } from 'lucide-react';
@@ -43,6 +43,8 @@ interface DAGRunTableProps {
   dagRuns: components['schemas']['DAGRunSummary'][];
   /** True while the first page is being fetched; suppresses the empty state. */
   isLoading?: boolean;
+  /** Shown in place of the runs when they could not be loaded. */
+  loadError?: ReactNode;
   selectedRunKeys?: Set<string>;
   onToggleBulkSelect?: (dagRun: DAGRunSelectionItem) => void;
   /**
@@ -81,6 +83,7 @@ function isInteractiveEventTarget(target: EventTarget | null): boolean {
 function DAGRunTable({
   dagRuns,
   isLoading = false,
+  loadError,
   selectedRunKeys,
   onToggleBulkSelect,
   serviceDags = NO_SERVICE_DAGS,
@@ -257,10 +260,12 @@ function DAGRunTable({
     </div>
   );
 
-  // Without runs: the loading text while the first page loads, else the
-  // empty state. Service rows, when present, stay above it.
+  // Without runs: the load error, the loading text while the first page
+  // loads, else the empty state. Service rows, when present, stay above it.
   const NoRuns = () =>
-    isLoading ? (
+    loadError ? (
+      <>{loadError}</>
+    ) : isLoading ? (
       <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
         <I18nText text={'Loading runs...'} />
       </div>

@@ -437,6 +437,13 @@ describe('the row of a service DAG in the list of runs', () => {
     expect(screen.getByTestId('service-dag')).toBeInTheDocument();
   });
 
+  it('keeps the service rows above the load error of the runs', () => {
+    renderTable({ dagRuns: [], loadError: <p>runs down</p> });
+    expect(screen.getByText('runs down')).toBeInTheDocument();
+    expect(screen.queryByText('No runs found')).toBeNull();
+    expect(screen.getByTestId('service-dag')).toBeInTheDocument();
+  });
+
   it('shows a card on a narrow screen', () => {
     Object.defineProperty(window, 'innerWidth', {
       writable: true,

@@ -145,6 +145,7 @@ const dagRunTableProps = vi.hoisted(() => ({
     isLoading?: boolean;
     serviceDags?: { name: string; fileName: string }[];
     serviceActivity?: ReadonlyMap<string, unknown>;
+    loadError?: React.ReactNode;
   },
 }));
 
@@ -157,6 +158,7 @@ vi.mock('@/features/dag-runs/components/dag-run-list/DAGRunTable', async () => {
       return (
         <>
           <div>Run Table</div>
+          {props.loadError}
           <button
             type="button"
             onClick={() => peekOrOpen({ dag: 'alpha', run: 'run-1' })}
@@ -175,6 +177,7 @@ const config = {
 
 beforeEach(() => {
   runViewMode.current = 'list';
+  dagRunTableProps.current = {};
   readSearchStateMock.mockReset();
   readSearchStateMock.mockReturnValue(null);
   writeSearchStateMock.mockReset();
@@ -1174,5 +1177,23 @@ describe('DAGRuns page service DAGs', () => {
     renderPage();
 
     expect(screen.getByRole('alert')).toHaveTextContent('boom');
+  });
+
+  it('keeps the service rows when the runs cannot be read', () => {
+    usePaginatedDAGRunsMock.mockReturnValue({
+      dagRuns: [],
+      error: new Error('runs down'),
+      isInitialLoading: false,
+      isLoadingMore: false,
+      loadMoreError: null,
+      hasMore: false,
+      refresh: vi.fn(),
+      loadMore: vi.fn(),
+    });
+
+    renderPage();
+
+    expect(dagRunTableProps.current.serviceDags).toEqual([svc]);
+    expect(screen.getByRole('alert')).toHaveTextContent('runs down');
   });
 });
