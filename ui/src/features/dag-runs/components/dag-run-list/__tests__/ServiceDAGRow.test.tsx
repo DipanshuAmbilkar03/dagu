@@ -396,6 +396,33 @@ describe('the row of a service DAG in the list of runs', () => {
 
   // A service DAG is a row of the list: the list is not empty when only
   // service DAGs remain, and the selection reaches the runs, not the row.
+  // The arrow keys step through the runs: the scroll skips the service rows.
+  it('scrolls to the run that the arrow keys reach', () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      renderTable();
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+      expect(scrolled).toHaveLength(1);
+      expect(scrolled[0]).toHaveTextContent('beta');
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  // A service row is not a run: the selection and the batch actions reach
+  // the runs only.
+  it('gives a checkbox to the runs only', () => {
+    renderTable();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(
+      within(screen.getByTestId('service-dag')).queryByRole('checkbox')
+    ).toBeNull();
+  });
+
   it('keeps the list when only service DAGs remain', () => {
     renderTable({ dagRuns: [] });
     expect(screen.queryByText('No runs found')).toBeNull();
