@@ -111,6 +111,12 @@ vi.mock('@/features/service-dags/hooks/useServiceDAGs', () => ({
   useServiceDAGs: useServiceDAGsMock,
 }));
 
+const useDAGListActivityMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/features/dags/hooks/useDAGListActivity', () => ({
+  useDAGListActivity: useDAGListActivityMock,
+}));
+
 vi.mock('@/features/dag-runs/hooks/useBulkDAGRunSelection', () => ({
   useBulkDAGRunSelection: () => ({
     clearSelection: vi.fn(),
@@ -137,7 +143,7 @@ const dagRunTableProps = vi.hoisted(() => ({
   current: {} as {
     isLoading?: boolean;
     serviceDags?: { name: string; fileName: string }[];
-    serviceWindow?: { from: number; to?: number };
+    serviceActivity?: ReadonlyMap<string, unknown>;
   },
 }));
 
@@ -179,6 +185,8 @@ beforeEach(() => {
   dagsListState.dags = [];
   useServiceDAGsMock.mockReset();
   useServiceDAGsMock.mockReturnValue({ serviceDAGs: [], error: null });
+  useDAGListActivityMock.mockReset();
+  useDAGListActivityMock.mockReturnValue(new Map());
   usePaginatedDAGRunsMock.mockReset();
   usePaginatedDAGRunsMock.mockReturnValue({
     dagRuns: [],
@@ -1039,13 +1047,17 @@ describe('DAGRuns page', () => {
 });
 
 // The runs of a service DAG leave the list: one row for each service DAG
-// takes their place (spec 100), over the window of the filters. A filter on
-// the name, the run ID, the status or the labels shows the runs as they are.
+// takes their place (spec 100). A filter on the name, the run ID, the status
+// or the labels shows the runs as they are.
 describe('DAGRuns page service DAGs', () => {
   const svc = { name: 'svc', fileName: 'svc.yaml' };
   const lastServiceRead = () => {
     const calls = useServiceDAGsMock.mock.calls;
     return calls[calls.length - 1] as [{ enabled: boolean }];
+  };
+  const lastActivityRead = () => {
+    const calls = useDAGListActivityMock.mock.calls;
+    return calls[calls.length - 1] as [string[], string, boolean];
   };
 
   beforeEach(() => {
@@ -1059,11 +1071,34 @@ describe('DAGRuns page service DAGs', () => {
     });
     expect(lastRunQuery()['excludeServiceDAGRuns']).toBe(true);
     expect(lastServiceRead()).toEqual([{ enabled: true }]);
-    // The window is the date filter: the start of today until now.
-    expect(dagRunTableProps.current.serviceWindow).toEqual({
-      from: dayjs().startOf('day').unix() * 1000,
-      to: undefined,
+  });
+
+  // The strips of all the rows come from one activity read, as in the
+  // Workflows list, not from a read for each row.
+  it('reads the strips of all the service rows at once', () => {
+    const activity = new Map([['svc.yaml', { runs: [], truncated: false }]]);
+    useServiceDAGsMock.mockReturnValue({
+      serviceDAGs: [svc, { name: 'other', fileName: 'other.yaml' }],
+      error: null,
     });
+    useDAGListActivityMock.mockReturnValue(activity);
+
+    renderPage();
+
+    expect(lastActivityRead()).toEqual([
+      ['svc.yaml', 'other.yaml'],
+      'local',
+      true,
+    ]);
+    expect(dagRunTableProps.current.serviceActivity).toBe(activity);
+  });
+
+  it('reads no activity without a service DAG', () => {
+    useServiceDAGsMock.mockReturnValue({ serviceDAGs: [], error: null });
+
+    renderPage();
+
+    expect(lastActivityRead()).toEqual([[], 'local', false]);
   });
 
   it('leaves out the runs of service DAGs in a workspace', async () => {
@@ -1094,19 +1129,6 @@ describe('DAGRuns page service DAGs', () => {
     const query = lastRunQuery();
     expect(query).not.toHaveProperty('excludeServiceDAGRuns', true);
     expect(JSON.stringify(query)).not.toContain('excludeServiceDAGRuns');
-  });
-
-  it('gives the end date of the filters to the rows', async () => {
-    renderPage(
-      vi.fn(),
-      '/dag-runs?dateMode=custom&fromDate=2026-11-01T00:00&toDate=2026-11-02T00:00'
-    );
-    await waitFor(() => {
-      expect(dagRunTableProps.current.serviceDags).toEqual([svc]);
-    });
-    expect(dagRunTableProps.current.serviceWindow).toEqual({
-      from: Number(lastRunQuery()['fromDate']) * 1000,
-      to: Number(lastRunQuery()['toDate']) * 1000,
-    });
+    expect(lastActivityRead()[2]).toBe(false);
   });
 });

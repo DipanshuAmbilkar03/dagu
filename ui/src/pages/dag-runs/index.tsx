@@ -52,6 +52,7 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { legacyRunPageRedirectURL } from '../../features/dag-runs/lib/dagRunUrls';
 import { useBulkDAGRunSelection } from '../../features/dag-runs/hooks/useBulkDAGRunSelection';
 import { useServiceDAGs } from '../../features/service-dags/hooks/useServiceDAGs';
+import { useDAGListActivity } from '../../features/dags/hooks/useDAGListActivity';
 import { PeekHost } from '../../features/peek/PeekHost';
 import { withoutPeek } from '../../features/peek/peekParams';
 import {
@@ -188,9 +189,6 @@ function supportsIntersectionObserver(): boolean {
 
 const NAME_SUGGESTION_DEBOUNCE_MS = 300;
 const NAME_SUGGESTION_LIMIT = 50;
-// A filter with no start date asks the run history of a service DAG for this
-// long: the history keeps three years.
-const SERVICE_WINDOW_SECONDS = 3 * 365 * 86_400;
 
 function DAGRuns() {
   const { ts } = useI18n();
@@ -923,19 +921,20 @@ function DAGRuns() {
     }
   );
   // Without a filter, the list shows one row for each service DAG.
-  const { serviceDAGs: serviceDags } = useServiceDAGs({ enabled: !filtered });
-  // The window of the filters: the dates of the query, else the last 3 years.
-  // The list of a backfill has no dates and shows no service DAG.
-  const queryFromDate =
-    'fromDate' in dagRunQuery ? dagRunQuery.fromDate : undefined;
-  const queryToDate = 'toDate' in dagRunQuery ? dagRunQuery.toDate : undefined;
-  const serviceWindow = React.useMemo(
-    () => ({
-      from:
-        (queryFromDate ?? Date.now() / 1000 - SERVICE_WINDOW_SECONDS) * 1000,
-      to: queryToDate === undefined ? undefined : queryToDate * 1000,
-    }),
-    [queryFromDate, queryToDate]
+  const showServiceRows = !filtered && viewMode === 'list';
+  const { serviceDAGs: serviceDags } = useServiceDAGs({
+    enabled: showServiceRows,
+  });
+  // One read gives the strips of all the service rows, as in the Workflows
+  // list: no request for each row.
+  const serviceFileNames = React.useMemo(
+    () => serviceDags.map((dag) => dag.fileName),
+    [serviceDags]
+  );
+  const serviceActivity = useDAGListActivity(
+    serviceFileNames,
+    remoteKey,
+    showServiceRows && serviceFileNames.length > 0
   );
   const {
     clearSelection,
@@ -1730,7 +1729,7 @@ function DAGRuns() {
           <DAGRunTable
             dagRuns={dagRuns}
             serviceDags={serviceDags}
-            serviceWindow={serviceWindow}
+            serviceActivity={serviceActivity}
             isLoading={isInitialLoading}
             selectedRunKeys={selectedKeys}
             onToggleBulkSelect={toggleSelection}

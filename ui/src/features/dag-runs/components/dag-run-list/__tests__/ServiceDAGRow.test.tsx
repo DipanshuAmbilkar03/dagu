@@ -17,61 +17,39 @@ import { I18nProvider } from '@/i18n/I18nProvider';
 import type { ServiceDAG } from '@/features/service-dags/components/ServiceDAGState';
 import DAGRunTable from '../DAGRunTable';
 
-// The summary reads the run history: the test gives it a day of buckets and
-// notes what it asks for.
-const h = vi.hoisted(() => ({
-  samples: [] as Array<{
-    source: unknown;
-    window: unknown;
-    points: number;
-    poll: boolean;
-  }>,
-  availability: [] as unknown[],
-  uptime: undefined as number | undefined,
-}));
+// The activity of the service DAGs, read once for all the rows: a day of
+// buckets for svc.yaml.
+const ACTIVITY = new Map([
+  [
+    'svc.yaml',
+    {
+      runs: [],
+      truncated: false,
+      resolutionSeconds: 1800,
+      buckets: [
+        {
+          time: '2026-11-08T09:00:00Z',
+          count: 21_000,
+          failures: 0,
+          minMs: 1,
+          maxMs: 2,
+          p50Ms: 1,
+          p95Ms: 2,
+        },
+        {
+          time: '2026-11-08T10:00:00Z',
+          count: 1_000,
+          failures: 100,
+          minMs: 1,
+          maxMs: 2,
+          p50Ms: 1,
+          p95Ms: 2,
+        },
+      ],
+    },
+  ],
+]);
 
-vi.mock('@/features/workflow-workspace/continuous/useContinuousData', () => ({
-  useSamples: (
-    source: unknown,
-    window: unknown,
-    points: number,
-    poll: boolean
-  ) => {
-    h.samples.push({ source, window, points, poll });
-    return {
-      data: {
-        resolutionSeconds: 1800,
-        from: '2026-11-08T00:00:00Z',
-        to: '2026-11-08T12:00:00Z',
-        ...(h.uptime === undefined ? {} : { uptime: h.uptime }),
-        buckets: [
-          {
-            time: '2026-11-08T09:00:00Z',
-            count: 21_000,
-            failures: 0,
-            minMs: 1,
-            maxMs: 2,
-            p50Ms: 1,
-            p95Ms: 2,
-          },
-          {
-            time: '2026-11-08T10:00:00Z',
-            count: 1_000,
-            failures: 100,
-            minMs: 1,
-            maxMs: 2,
-            p50Ms: 1,
-            p95Ms: 2,
-          },
-        ],
-      },
-    };
-  },
-  useSampleAvailability: (source: unknown, poll: boolean) => {
-    h.availability.push({ source, poll });
-    return { data: { lastFailureAt: '2026-11-08T11:00:00Z' } };
-  },
-}));
 vi.mock('../StepDetailsTooltip', () => ({
   StepDetailsTooltip: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
@@ -115,7 +93,12 @@ const svc: ServiceDAG = {
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname}</output>;
+  return (
+    <output data-testid="location">
+      {location.pathname}
+      {location.search}
+    </output>
+  );
 }
 
 function renderTable(
@@ -130,7 +113,7 @@ function renderTable(
             <DAGRunTable
               dagRuns={[summary('a1', 'alpha'), summary('b1', 'beta')]}
               serviceDags={[svc]}
-              serviceWindow={{ from: NOW - 12 * 3_600_000 }}
+              serviceActivity={ACTIVITY}
               onToggleBulkSelect={vi.fn()}
               {...props}
               {...extra}
@@ -160,9 +143,6 @@ beforeEach(() => {
       removeEventListener: vi.fn(),
     }),
   });
-  h.samples.length = 0;
-  h.availability.length = 0;
-  h.uptime = undefined;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
 });
@@ -189,18 +169,15 @@ describe('the row of a service DAG in the list of runs', () => {
     expect(rows).toEqual(['svc', 'alpha', 'beta']);
   });
 
-  // A new run changes the rows below. The row stays mounted: it does not read
-  // the run history again for it.
+  // A new run changes the rows below. The row stays mounted.
   it('stays mounted while the runs change', () => {
     const { again } = renderTable();
     const row = screen.getByTestId('service-dag');
-    const asked = h.samples.length;
     again({ dagRuns: [summary('a2', 'alpha'), summary('b1', 'beta')] });
     expect(screen.getByTestId('service-dag')).toBe(row);
-    expect(h.samples.length - asked).toBeLessThan(6);
   });
 
-  it('shows the marker, the compact count, the availability and the last failure', () => {
+  it('shows the marker, the compact count and the success rate', () => {
     renderTable();
     const row = within(screen.getByTestId('service-dag'));
     expect(row.getByText('svc')).toBeInTheDocument();
@@ -209,19 +186,41 @@ describe('the row of a service DAG in the list of runs', () => {
     expect(row.getByTestId('dag-service-availability')).toHaveTextContent(
       '99.54 %'
     );
-    expect(row.getByTestId('service-dag-last-failure')).toHaveTextContent(
-      /Last failure.*ago/
-    );
   });
 
-  // The summary asks the samples of its window: they carry its uptime.
   it('shows the uptime of the window beside the count', () => {
-    h.uptime = 0.5;
-    renderTable();
+    const svcActivity = ACTIVITY.get('svc.yaml')!;
+    renderTable({
+      serviceActivity: new Map([['svc.yaml', { ...svcActivity, uptime: 0.5 }]]),
+    });
     const row = within(screen.getByTestId('service-dag'));
     expect(row.getByTestId('dag-service-uptime')).toHaveTextContent(
       'Uptime 50.00 %'
     );
+  });
+
+  // Until the activity of the DAG arrives, the strip keeps its room.
+  it('shows a placeholder until the activity arrives', () => {
+    renderTable({ serviceActivity: new Map() });
+    const row = within(screen.getByTestId('service-dag'));
+    expect(row.queryByTestId('dag-service-activity')).toBeNull();
+    expect(row.getByTestId('dag-activity-pending')).toBeInTheDocument();
+  });
+
+  // A node that gives no activity, or an activity with no buckets, draws no
+  // strip and no placeholder.
+  it.each([
+    ['a node without activity', undefined],
+    [
+      'an activity without buckets',
+      new Map([['svc.yaml', { runs: [], truncated: false }]]),
+    ],
+  ])('draws no strip for %s', (_, serviceActivity) => {
+    renderTable({ serviceActivity });
+    const row = within(screen.getByTestId('service-dag'));
+    expect(row.queryByTestId('dag-activity')).toBeNull();
+    expect(row.queryByTestId('dag-activity-pending')).toBeNull();
+    expect(row.getByText('svc')).toBeInTheDocument();
   });
 
   // The strip draws one cell for each slot of the window, 60 at the most.
@@ -230,25 +229,6 @@ describe('the row of a service DAG in the list of runs', () => {
     const strip = screen.getByTestId('dag-activity');
     expect(strip.children.length).toBeLessThanOrEqual(60);
     expect(strip).toHaveAttribute('data-runs', '22000');
-  });
-
-  it('asks the run history for the window of the filters, once', () => {
-    renderTable();
-    expect(h.samples[0]).toMatchObject({
-      source: { kind: 'run-history', fileName: 'svc.yaml' },
-      window: { since: NOW - 12 * 3_600_000 },
-      points: 60,
-    });
-    expect(h.availability[0]).toMatchObject({
-      source: { kind: 'run-history', fileName: 'svc.yaml' },
-    });
-  });
-
-  it('asks for fixed times when the filters give an end date', () => {
-    const from = NOW - 48 * 3_600_000;
-    const to = NOW - 24 * 3_600_000;
-    renderTable({ serviceWindow: { from, to } });
-    expect(h.samples[0]!.window).toEqual({ from, to });
   });
 
   // The chip and the wait tell what the DAG does now.
@@ -338,10 +318,24 @@ describe('the row of a service DAG in the list of runs', () => {
   });
 
   // The page of the DAG opens, as the row of the Workflows list opens it.
+  // The name is a link, so the keyboard reaches it too.
   it('opens the page of the DAG on a click of the row', () => {
     renderTable();
     fireEvent.click(screen.getByTestId('service-dag'));
     expect(screen.getByTestId('location')).toHaveTextContent('/dags/svc.yaml');
+    expect(screen.getByRole('link', { name: 'svc' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/dags\/svc\.yaml/)
+    );
+  });
+
+  // The keys of the list step through the runs: a service row is not a run.
+  it('opens the first run, not the service DAG, on Enter', () => {
+    renderTable();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      /^\/dags\/alpha\?.*run=a1$/
+    );
   });
 
   // A service DAG is a row of the list: the list is not empty when only
@@ -376,10 +370,5 @@ describe('the row of a service DAG in the list of runs', () => {
     expect(within(card).getByText('boom')).toBeInTheDocument();
     fireEvent.click(card);
     expect(screen.getByTestId('location')).toHaveTextContent('/dags/svc.yaml');
-  });
-
-  it('draws no row without a window', () => {
-    renderTable({ serviceWindow: undefined });
-    expect(screen.queryByTestId('service-dag')).toBeNull();
   });
 });

@@ -1,78 +1,46 @@
 // Copyright (C) 2026 Yota Hamada
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useMemo } from 'react';
-import { ServiceDAGState } from '@/api/v1/schema';
+import { ServiceDAGState, type components } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
-import { RelativeTime } from '@/components/ui/relative-time';
 import StatusChip from '@/components/ui/status-chip';
 import { TableCell, TableRow } from '@/components/ui/table';
 import ActivityBars from '@/features/dags/components/dag-list/ActivityBars';
 import ServiceActivityStrip from '@/features/dags/components/dag-list/ServiceActivityStrip';
-import { SERVICE_MAX_CELLS } from '@/features/dags/components/dag-list/serviceActivity';
 import { PeekLink } from '@/features/peek/PeekLink';
 import { usePeekOrOpen } from '@/features/peek/usePeekOrOpen';
-import { runHistorySource } from '@/features/workflow-workspace/continuous/sampleSource';
-import {
-  useSampleAvailability,
-  useSamples,
-} from '@/features/workflow-workspace/continuous/useContinuousData';
 import { useI18n } from '@/i18n/I18nProvider';
-import { formatAbsoluteTime } from '@/lib/dagRunTiming';
 import {
   SERVICE_STATE_CHIP,
   type ServiceDAG,
 } from '@/features/service-dags/components/ServiceDAGState';
 
-/** The window of a row: the dates of the filter. No end means now. */
-export interface ServiceRunWindow {
-  from: number;
-  to?: number;
-}
-
-/**
- * What a row shows: the buckets of its window, which the samples query gives
- * for any window, and the last failure of the DAG. Both come once for a DAG,
- * and again each minute while the list shows them.
- */
-function useServiceRunSummary(fileName: string, window: ServiceRunWindow) {
-  const source = useMemo(() => runHistorySource(fileName), [fileName]);
-  const samples = useSamples(
-    source,
-    window.to === undefined
-      ? { since: window.from }
-      : { from: window.from, to: window.to },
-    SERVICE_MAX_CELLS,
-    true
-  );
-  const availability = useSampleAvailability(source, true);
-  return {
-    activity: samples.data,
-    lastFailureAt: availability.data?.lastFailureAt,
-  };
-}
-
-/** The strip of the row, or its placeholder until the buckets arrive. */
-function Strip({
-  fileName,
-  activity,
-}: {
-  fileName: string;
-  activity: ReturnType<typeof useServiceRunSummary>['activity'];
-}) {
-  return activity ? (
-    <ServiceActivityStrip activity={activity} fileName={fileName} fluid />
-  ) : (
-    <ActivityBars activity={undefined} fluid />
-  );
-}
+type Activity = components['schemas']['DAGListActivity'];
 
 /** The server counts at most this many failures in a row. */
 const STREAK_LIMIT = 10;
 
 interface Props {
   dag: ServiceDAG;
-  window: ServiceRunWindow;
+  /**
+   * The activity of the service DAGs by file name, read once for all rows.
+   * Undefined on a node that gives no activity.
+   */
+  activity?: ReadonlyMap<string, Activity>;
+}
+
+/**
+ * The strip of the run history of the last 24 hours, as in the Workflows
+ * list: a placeholder until the activity of the DAG arrives, and nothing on
+ * a node that gives no activity or for an activity with no buckets.
+ */
+function Strip({ dag, activity }: Props) {
+  if (!activity) return null;
+  const read = activity.get(dag.fileName);
+  if (!read) return <ActivityBars activity={undefined} fluid />;
+  return read.buckets ? (
+    <ServiceActivityStrip activity={read} fileName={dag.fileName} fluid />
+  ) : null;
 }
 
 function Title({ dag }: Pick<Props, 'dag'>) {
@@ -118,25 +86,6 @@ function State({ dag }: Pick<Props, 'dag'>) {
   );
 }
 
-function LastFailure({ at }: { at?: string }) {
-  const { ts } = useI18n();
-  return (
-    <span data-testid="service-dag-last-failure" className="whitespace-nowrap">
-      <span className="text-muted-foreground">{ts('Last failure')} </span>
-      {at ? (
-        <RelativeTime
-          timestamp={at}
-          absolute={formatAbsoluteTime(at) ?? undefined}
-          compact
-          ago
-        />
-      ) : (
-        ts('None')
-      )}
-    </span>
-  );
-}
-
 /**
  * Why a failing DAG fails: the failures in a row, and the error of the
  * latest run or the reason why its state is unknown.
@@ -169,19 +118,18 @@ function Failure({ dag }: Pick<Props, 'dag'>) {
 
 /**
  * The row of the table for one service DAG: the name with its marker, the
- * strip of its run history over the window of the filters, its state with
- * the wait before a restart, and its last failure. A failing DAG adds the
- * failures in a row and the error. A click opens the page of the DAG. `bulk`
- * tells whether the table has the select column, and `optionalColumns` how
- * many optional columns stand before Queued At.
+ * strip of its run history, its state with the wait before a restart, and,
+ * while it fails, the failures in a row and the error. The detail of the
+ * strip gives the time of the last failure. A click opens the page of the
+ * DAG. `bulk` tells whether the table has the select column, and
+ * `optionalColumns` how many optional columns stand before Queued At.
  */
 export function ServiceDAGRow({
   dag,
-  window,
+  activity,
   bulk,
   optionalColumns,
 }: Props & { bulk: boolean; optionalColumns: number }) {
-  const summary = useServiceRunSummary(dag.fileName, window);
   const peekOrOpen = usePeekOrOpen();
   // The table: [select] Name, Run ID, Status, Trigger, [Profile],
   // [Scheduled At], Queued At, Started At, Duration, Worker. The strip spans
@@ -200,24 +148,20 @@ export function ServiceDAGRow({
         <Title dag={dag} />
       </TableCell>
       <TableCell colSpan={3 + optionalColumns} className="px-2 py-1">
-        <Strip fileName={dag.fileName} activity={summary.activity} />
+        <Strip dag={dag} activity={activity} />
       </TableCell>
       <TableCell colSpan={2} className="px-2 py-1">
         <State dag={dag} />
       </TableCell>
       <TableCell colSpan={2} className="px-2 py-1">
-        <div className="flex flex-col">
-          <LastFailure at={summary.lastFailureAt} />
-          <Failure dag={dag} />
-        </div>
+        <Failure dag={dag} />
       </TableCell>
     </TableRow>
   );
 }
 
 /** The card of the same row, for a narrow screen. */
-export function ServiceDAGCard({ dag, window }: Props) {
-  const summary = useServiceRunSummary(dag.fileName, window);
+export function ServiceDAGCard({ dag, activity }: Props) {
   const peekOrOpen = usePeekOrOpen();
   return (
     <div
@@ -227,11 +171,8 @@ export function ServiceDAGCard({ dag, window }: Props) {
       onClick={(event) => peekOrOpen({ dag: dag.fileName }, event)}
     >
       <Title dag={dag} />
-      <Strip fileName={dag.fileName} activity={summary.activity} />
-      <div className="flex items-center justify-between text-xs">
-        <State dag={dag} />
-        <LastFailure at={summary.lastFailureAt} />
-      </div>
+      <Strip dag={dag} activity={activity} />
+      <State dag={dag} />
       <Failure dag={dag} />
     </div>
   );

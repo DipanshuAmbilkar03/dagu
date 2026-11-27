@@ -37,11 +37,7 @@ import { DAGRunArtifactsButton } from './DAGRunArtifactsButton';
 import { I18nText } from '@/i18n/I18nText';
 import { RunListDuration } from './RunListDuration';
 import type { ServiceDAG } from '@/features/service-dags/components/ServiceDAGState';
-import {
-  ServiceDAGCard,
-  ServiceDAGRow,
-  type ServiceRunWindow,
-} from './ServiceDAGRow';
+import { ServiceDAGCard, ServiceDAGRow } from './ServiceDAGRow';
 
 interface DAGRunTableProps {
   dagRuns: components['schemas']['DAGRunSummary'][];
@@ -54,8 +50,14 @@ interface DAGRunTableProps {
    * are not in `dagRuns`.
    */
   serviceDags?: readonly ServiceDAG[];
-  /** The window of the rows of the service DAGs. */
-  serviceWindow?: ServiceRunWindow;
+  /**
+   * The activity of the service DAGs by file name, for their strips.
+   * Undefined on a node that gives no activity.
+   */
+  serviceActivity?: ReadonlyMap<
+    string,
+    components['schemas']['DAGListActivity']
+  >;
 }
 
 const NO_SERVICE_DAGS: readonly ServiceDAG[] = [];
@@ -82,7 +84,7 @@ function DAGRunTable({
   selectedRunKeys,
   onToggleBulkSelect,
   serviceDags = NO_SERVICE_DAGS,
-  serviceWindow,
+  serviceActivity,
 }: DAGRunTableProps) {
   const config = useConfig();
   const peekOrOpen = usePeekOrOpen();
@@ -267,17 +269,15 @@ function DAGRunTable({
     return <EmptyState />;
   }
 
-  const shownServiceDags = serviceWindow === undefined ? [] : serviceDags;
-
   // Card view for small screens - Direct navigation without modal
   if (isSmallScreen) {
     return (
       <div className="space-y-2">
-        {shownServiceDags.map((dag) => (
+        {serviceDags.map((dag) => (
           <ServiceDAGCard
             key={`service:${dag.fileName}`}
             dag={dag}
-            window={serviceWindow!}
+            activity={serviceActivity}
           />
         ))}
         {dagRuns.map((dagRun, index) => (
@@ -503,11 +503,11 @@ function DAGRunTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {shownServiceDags.map((dag) => (
+          {serviceDags.map((dag) => (
             <ServiceDAGRow
               key={`service:${dag.fileName}`}
               dag={dag}
-              window={serviceWindow!}
+              activity={serviceActivity}
               bulk={Boolean(onToggleBulkSelect)}
               optionalColumns={
                 Number(showProfileColumn) + Number(showScheduleColumn)
