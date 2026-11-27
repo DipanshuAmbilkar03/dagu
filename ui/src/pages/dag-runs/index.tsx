@@ -32,6 +32,7 @@ import { useUserPreferences } from '../../contexts/UserPreference';
 import DAGRunBatchActions from '../../features/dag-runs/components/common/DAGRunBatchActions';
 import DAGRunGroupedView from '../../features/dag-runs/components/dag-run-list/DAGRunGroupedView';
 import DAGRunTable from '../../features/dag-runs/components/dag-run-list/DAGRunTable';
+import { ServiceDAGStrip } from '../../features/service-dags/components/ServiceDAGStrip';
 import { usePaginatedDAGRuns } from '../../features/dag-runs/hooks/dagRunPagination';
 import {
   asBackfillFilter,
@@ -1719,6 +1720,11 @@ function DAGRuns() {
           onReplaceSelection={replaceSelection}
           onActionComplete={refreshDagRuns}
         />
+        {/* The Grouped view groups runs by workflow: a card for each service
+            DAG stands in for its runs there. */}
+        {!filtered && viewMode !== 'list' && (
+          <ServiceDAGStrip expandable className="px-0 pb-4" />
+        )}
         {dagRunsError && dagRuns.length === 0 && !isInitialLoading ? (
           <LoadErrorState
             title={ts("Couldn't load runs")}

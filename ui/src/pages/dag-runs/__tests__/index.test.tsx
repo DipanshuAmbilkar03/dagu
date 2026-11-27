@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import dayjs from 'dayjs';
 import userEvent from '@testing-library/user-event';
@@ -1050,7 +1051,16 @@ describe('DAGRuns page', () => {
 // takes their place (spec 100). A filter on the name, the run ID, the status
 // or the labels shows the runs as they are.
 describe('DAGRuns page service DAGs', () => {
-  const svc = { name: 'svc', fileName: 'svc.yaml' };
+  const svc = {
+    name: 'svc',
+    fileName: 'svc.yaml',
+    restartPolicy: 'always',
+    restartWaitSec: 5,
+    queue: 'svc',
+    state: 'running',
+    suspended: false,
+    consecutiveFailures: 0,
+  };
   const lastServiceRead = () => {
     const calls = useServiceDAGsMock.mock.calls;
     return calls[calls.length - 1] as [{ enabled: boolean }];
@@ -1130,5 +1140,25 @@ describe('DAGRuns page service DAGs', () => {
     expect(query).not.toHaveProperty('excludeServiceDAGRuns', true);
     expect(JSON.stringify(query)).not.toContain('excludeServiceDAGRuns');
     expect(lastActivityRead()[2]).toBe(false);
+  });
+
+  // The Grouped view groups the runs by workflow: the service DAGs keep their
+  // cards there, and the table rows and their activity read are for the List
+  // view only.
+  it('keeps the service cards in the Grouped view', () => {
+    runViewMode.current = 'grouped';
+
+    renderPage();
+
+    expect(lastRunQuery()['excludeServiceDAGRuns']).toBe(true);
+    const cards = screen.getByRole('region', { name: 'Service DAGs' });
+    expect(within(cards).getByText('svc')).toBeInTheDocument();
+    expect(lastActivityRead()[2]).toBe(false);
+  });
+
+  it('shows no service cards in the List view', () => {
+    renderPage();
+
+    expect(screen.queryByRole('region', { name: 'Service DAGs' })).toBeNull();
   });
 });
