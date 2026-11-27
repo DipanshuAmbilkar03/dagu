@@ -275,16 +275,33 @@ describe('the row of a service DAG in the list of runs', () => {
       serviceDags: [
         {
           ...svc,
-          state: ServiceDAGState.running,
-          consecutiveFailures: 2,
-          latestRun: { dagRunId: 'r', status: Status.Failed, error: 'boom' },
+          latestRun: { dagRunId: 'r', status: Status.Running },
         },
       ],
     });
     expect(screen.queryByTestId('service-dag-failure')).toBeNull();
   });
 
-  it('shows the failures in a row and the error of a failing DAG', () => {
+  // A count above zero while the DAG runs means that it keeps failing. The
+  // live run is not a failure: the text opens no run.
+  it('shows the failures in a row of a DAG that keeps failing', () => {
+    renderTable({
+      serviceDags: [
+        {
+          ...svc,
+          consecutiveFailures: 2,
+          latestRun: { dagRunId: 'r', status: Status.Running },
+        },
+      ],
+    });
+    const failure = screen.getByTestId('service-dag-failure');
+    expect(failure).toHaveTextContent('2 failures in a row');
+    expect(failure.closest('a')).toBeNull();
+  });
+
+  // The latest run that ended is the last failure: its text opens that run,
+  // not the page of the DAG.
+  it('opens the last failure from the row', () => {
     renderTable({
       serviceDags: [
         {
@@ -294,47 +311,66 @@ describe('the row of a service DAG in the list of runs', () => {
           latestRun: {
             dagRunId: 'r',
             status: Status.Failed,
+            finishedAt: '2026-11-08T11:00:00Z',
             error: 'step build: exit status 2',
           },
         },
       ],
     });
-    const failure = within(screen.getByTestId('service-dag-failure'));
-    expect(failure.getByText('3 failed in a row')).toBeInTheDocument();
-    expect(failure.getByText('step build: exit status 2')).toBeInTheDocument();
+    const failure = screen.getByTestId('service-dag-failure');
+    expect(failure).toHaveTextContent(
+      '3 failures in a row: step build: exit status 2'
+    );
+    fireEvent.click(failure);
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      /^\/dags\/svc\.yaml\?.*run=r$/
+    );
   });
 
-  it('shows the read error before the error of the run, and 10+ at the cap', () => {
+  it('shows 10+ at the cap of the failures in a row', () => {
     renderTable({
       serviceDags: [
         {
           ...svc,
           state: ServiceDAGState.failing,
           consecutiveFailures: 10,
-          readError: 'cannot read the status',
-          latestRun: { dagRunId: 'r', status: Status.Failed, error: 'boom' },
+          latestRun: {
+            dagRunId: 'r',
+            status: Status.Failed,
+            finishedAt: '2026-11-08T11:00:00Z',
+            error: 'boom',
+          },
         },
       ],
     });
-    const failure = within(screen.getByTestId('service-dag-failure'));
-    expect(failure.getByText('10+ failed in a row')).toBeInTheDocument();
-    expect(failure.getByText('cannot read the status')).toBeInTheDocument();
-    expect(failure.queryByText('boom')).toBeNull();
+    expect(screen.getByTestId('service-dag-failure')).toHaveTextContent(
+      '10+ failures in a row: boom'
+    );
   });
 
-  it('shows a failing DAG without a streak by its read error only', () => {
+  // A DAG whose state cannot be read shows why, in place of the error of
+  // its latest run.
+  it('shows the read error of a DAG that cannot be read', () => {
     renderTable({
       serviceDags: [
         {
           ...svc,
           state: ServiceDAGState.failing,
+          consecutiveFailures: 2,
           readError: 'cannot read the status',
+          latestRun: {
+            dagRunId: 'r',
+            status: Status.Failed,
+            finishedAt: '2026-11-08T11:00:00Z',
+            error: 'boom',
+          },
         },
       ],
     });
-    const failure = within(screen.getByTestId('service-dag-failure'));
-    expect(failure.queryByText(/failed in a row/)).toBeNull();
-    expect(failure.getByText('cannot read the status')).toBeInTheDocument();
+    const failure = screen.getByTestId('service-dag-failure');
+    expect(failure).toHaveTextContent('cannot read the status');
+    expect(failure).not.toHaveTextContent('boom');
+    expect(failure.closest('a')).toBeNull();
   });
 
   // The page of the DAG opens, as the row of the Workflows list opens it.
@@ -379,7 +415,12 @@ describe('the row of a service DAG in the list of runs', () => {
           ...svc,
           state: ServiceDAGState.failing,
           consecutiveFailures: 1,
-          latestRun: { dagRunId: 'r', status: Status.Failed, error: 'boom' },
+          latestRun: {
+            dagRunId: 'r',
+            status: Status.Failed,
+            finishedAt: '2026-11-08T11:00:00Z',
+            error: 'boom',
+          },
         },
       ],
     });
@@ -387,7 +428,7 @@ describe('the row of a service DAG in the list of runs', () => {
     expect(card.tagName).toBe('DIV');
     expect(within(card).getByText('Service')).toBeInTheDocument();
     expect(within(card).getByText('Failing')).toBeInTheDocument();
-    expect(within(card).getByText('boom')).toBeInTheDocument();
+    expect(within(card).getByText('Last run failed: boom')).toBeInTheDocument();
     fireEvent.click(card);
     expect(screen.getByTestId('location')).toHaveTextContent('/dags/svc.yaml');
   });

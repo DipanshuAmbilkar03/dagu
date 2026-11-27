@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Yota Hamada
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ServiceDAGState, type components } from '@/api/v1/schema';
+import type { components } from '@/api/v1/schema';
 import { Badge } from '@/components/ui/badge';
 import StatusChip from '@/components/ui/status-chip';
 import { TableCell, TableRow } from '@/components/ui/table';
@@ -12,14 +12,12 @@ import { usePeekOrOpen } from '@/features/peek/usePeekOrOpen';
 import { useI18n } from '@/i18n/I18nProvider';
 import {
   SERVICE_STATE_CHIP,
+  ServiceDAGFailure,
   ServiceDAGStatusText,
   type ServiceDAG,
 } from '@/features/service-dags/components/ServiceDAGState';
 
 type Activity = components['schemas']['DAGListActivity'];
-
-/** The server counts at most this many failures in a row. */
-const STREAK_LIMIT = 10;
 
 interface Props {
   dag: ServiceDAG;
@@ -89,39 +87,42 @@ function State({ dag }: Pick<Props, 'dag'>) {
 }
 
 /**
- * Why a failing DAG fails: the failures in a row, and the error of the
- * latest run or the reason why its state is unknown.
+ * Why the DAG fails: the error that kept its state from being read, or the
+ * failures in a row and the error of the latest run. Once that run ended,
+ * it is the last failure, and the text opens it.
  */
 function Failure({ dag }: Pick<Props, 'dag'>) {
-  const { ts } = useI18n();
-  if (dag.state !== ServiceDAGState.failing) return null;
-  const error = dag.readError ?? dag.latestRun?.error;
-  const streak = dag.consecutiveFailures;
+  if (!dag.readError && dag.consecutiveFailures === 0) return null;
+  const run = dag.latestRun;
+  const text = (
+    <ServiceDAGFailure
+      dag={dag}
+      className="line-clamp-2 whitespace-normal break-words"
+    />
+  );
+  if (dag.readError || !run?.finishedAt) {
+    return (
+      <span data-testid="service-dag-failure" className="text-error">
+        {text}
+      </span>
+    );
+  }
   return (
-    <span data-testid="service-dag-failure" className="flex flex-col">
-      {streak > 0 && (
-        <span className="whitespace-nowrap text-error">
-          {ts('{count} failed in a row', {
-            count: streak >= STREAK_LIMIT ? `${STREAK_LIMIT}+` : streak,
-          })}
-        </span>
-      )}
-      {error && (
-        <span
-          title={error}
-          className="line-clamp-2 whitespace-normal break-words text-muted-foreground"
-        >
-          {error}
-        </span>
-      )}
-    </span>
+    <PeekLink
+      data-testid="service-dag-failure"
+      peek={{ dag: dag.fileName, run: run.dagRunId }}
+      className="text-error hover:underline"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {text}
+    </PeekLink>
   );
 }
 
 /**
  * The row of the table for one service DAG: the name with its marker, the
- * strip of its run history, its state and what it does now, and,
- * while it fails, the failures in a row and the error. The detail of the
+ * strip of its run history, its state and what it does now, and, while it
+ * fails, the failures in a row and the error. The detail of the
  * strip gives the time of the last failure. A click opens the page of the
  * DAG. `bulk` tells whether the table has the select column, and
  * `optionalColumns` how many optional columns stand before Queued At.
